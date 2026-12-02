@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pipx.constants import MINIMUM_PYTHON_VERSION, FetchPythonOptions
 
-__lazy_modules__ = ["packaging.specifiers", "pipx.interpreter", "pipx.subprocess_runner"]
+__lazy_modules__ = ["packaging.specifiers", "pipx.interpreter", "pipx.paths", "pipx.subprocess_runner"]
 
 import logging
 import re
@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Final
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 
 from pipx.interpreter import InterpreterResolutionError, find_python_interpreter
+from pipx.paths import CTX
 from pipx.subprocess_runner import run_subprocess
 from pipx.util import PipxError
 
@@ -105,6 +106,8 @@ def _interpreter_version(interpreter: str) -> str | None:
         [interpreter, "-c", "import sys; print('.'.join(str(part) for part in sys.version_info[:3]))"],
         capture_stderr=False,
         log_stdout=False,
+        # a version manager's shim picks the Python it starts from files in its working directory and the parents
+        run_dir=str(CTX.home),
     )
     return process.stdout.strip() or None if process.returncode == 0 else None
 

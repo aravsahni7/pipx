@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
-    from pytest_mock import MockerFixture
+    from pytest_mock import MockerFixture, MockType
 
     _FakeInterpreters: TypeAlias = Callable[[dict[str, str], dict[str, str]], None]
 
@@ -177,6 +177,19 @@ def test_interpreter_for_reports_a_system_without_a_match(
 
     with pytest.raises(PipxError, match="--fetch-python=missing"):
         interpreter_for(SpecifierSet("==3.11.*"), FetchPythonOptions.NEVER)
+
+
+def test_interpreter_for_probes_versions_in_the_pipx_home(mocker: MockerFixture) -> None:
+    mocker.patch("pipx.requires_python.find_python_interpreter", autospec=True, return_value="/py/3.11.9")
+    probe: Final[MockType] = mocker.patch(
+        "pipx.requires_python.run_subprocess",
+        autospec=True,
+        return_value=CompletedProcess(args=[], returncode=0, stdout="3.11.9\n"),
+    )
+
+    interpreter_for(SpecifierSet("<3.12"), FetchPythonOptions.NEVER)
+
+    assert {call.kwargs.get("run_dir") for call in probe.call_args_list} == {str(CTX.home)}
 
 
 def test_interpreter_for_reports_a_constraint_no_release_meets() -> None:
