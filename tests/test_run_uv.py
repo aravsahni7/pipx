@@ -234,6 +234,42 @@ def test_run_via_uv_tool_run_rejects_venv_args(tool_run: partial[NoReturn], venv
 
 
 @pytest.mark.parametrize(
+    ("package_or_url", "dependencies", "rejected"),
+    [
+        pytest.param("demo@main", [], "demo@main", id="from-branch-name"),
+        pytest.param("demo @ ./main", [], "demo @ ./main", id="from-relative-path"),
+        pytest.param("demo", ["rich", "dep@1.0"], "dep@1.0", id="with-version"),
+    ],
+)
+@pytest.mark.usefixtures("fake_uv", "tool_run")
+def test_run_via_uv_tool_run_rejects_schemeless_direct_references(
+    exec_mock: MockType, package_or_url: str, dependencies: list[str], rejected: str
+) -> None:
+    with pytest.raises(PipxError, match="is a direct reference without a URL scheme") as error:
+        run_via_uv_tool_run("demo", package_or_url, replace(_RUN_OPTIONS, dependencies=dependencies))
+
+    assert str(error.value).startswith(rejected)
+    exec_mock.assert_not_called()
+
+
+@pytest.mark.usefixtures("fake_uv", "tool_run")
+def test_run_via_uv_tool_run_keeps_direct_references_with_a_scheme(exec_mock: MockType) -> None:
+    with pytest.raises(RuntimeError, match="exec"):
+        run_via_uv_tool_run(
+            "demo",
+            "demo @ git+https://example.com/demo.git",
+            replace(_RUN_OPTIONS, dependencies=["dep @ file:///wheels/dep-1.0-py3-none-any.whl"]),
+        )
+
+    assert exec_mock.call_args.args[0][3:7] == [
+        "--from",
+        "demo @ git+https://example.com/demo.git",
+        "--with",
+        "dep @ file:///wheels/dep-1.0-py3-none-any.whl",
+    ]
+
+
+@pytest.mark.parametrize(
     ("pip_args", "expected"),
     [
         pytest.param([], [], id="empty"),

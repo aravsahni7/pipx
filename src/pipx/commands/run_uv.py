@@ -3,6 +3,7 @@ from __future__ import annotations
 from pipx.emojis import HAZARD
 
 __lazy_modules__ = [
+    "packaging.requirements",
     "packaging.utils",
     "pipx.backends.uv",
     "pipx.paths",
@@ -11,14 +12,17 @@ __lazy_modules__ = [
     "pipx.util",
     "pipx.wrap",
     "shutil",
+    "urllib.parse",
 ]
 
 import logging
 import os
+import urllib.parse
 from shutil import which
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final, NoReturn
 
+from packaging.requirements import InvalidRequirement, Requirement
 from packaging.utils import canonicalize_name
 
 from pipx.backends.uv import PIP_TO_UV_INDEX_FLAGS, UvBackend, resolve_uv_binary
@@ -62,9 +66,11 @@ def run_via_uv_tool_run(app: str, package_or_url: str, options: RunOptions) -> N
     :param app: the app name.
     :param package_or_url: the package spec or URL to install.
     :param options: the options of the run.
-    :raises PipxError: when venv arguments are given, which ``uv tool run`` cannot take.
+    :raises PipxError: when venv arguments are given, which ``uv tool run`` cannot take, or when the package or a
+        dependency is a direct reference without a URL scheme.
     """
     _reject_venv_args(options.venv_args)
+    _reject_schemeless_direct_references([package_or_url, *options.dependencies])
     if not options.lookup.no_path_check and (existing_app_path := which(app)):
         _LOGGER.warning(
             pipx_wrap(
@@ -104,6 +110,25 @@ def _reject_venv_args(venv_args: list[str]) -> None:
             "Use `pipx run --backend pip` if you need it, or drop it."
         )
         raise PipxError(msg)
+
+
+def _reject_schemeless_direct_references(specs: list[str]) -> None:
+    # uv reads the `main` of `demo@main` as the path ./main and builds it from the working directory; pip refuses it
+    for spec in specs:
+        if _is_schemeless_direct_reference(spec):
+            msg = (
+                f"{redact_url_credentials(spec)} is a direct reference without a URL scheme.\n"
+                "Use NAME==VERSION for a release, or a URL such as git+https://... for a source."
+            )
+            raise PipxError(msg)
+
+
+def _is_schemeless_direct_reference(spec: str) -> bool:
+    try:
+        url = Requirement(spec).url
+    except InvalidRequirement:
+        return False
+    return url is not None and not urllib.parse.urlsplit(url).scheme
 
 
 def translate_pip_args_for_uv(pip_args: list[str]) -> list[str]:
