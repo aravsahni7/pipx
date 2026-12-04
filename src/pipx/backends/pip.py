@@ -90,7 +90,7 @@ class PipBackend(Backend):
         self._drop_site_config(venv_python.parent.parent)
         process: Final[CompletedProcess[str]] = run_subprocess(
             [str(venv_python), "-m", "pip", "--no-input", "install", "--upgrade", *pip_args, "pip"],
-            run_dir=str(venv_python.parent.parent),
+            run_dir=_installer_dir(),
         )
         subprocess_post_check(process)
 
@@ -184,7 +184,7 @@ class PipBackend(Backend):
                 cmd,
                 log_stdout=not log_pip_errors,
                 log_stderr=not log_pip_errors,
-                run_dir=str(venv_root),
+                run_dir=_installer_dir(),
                 stream_output=verbose,
             ),
             pip_args=pip_args,
@@ -339,7 +339,7 @@ class PipBackend(Backend):
                     *index_args,
                     *(f"--exclude={name}" for name in exclude),
                 ],
-                run_dir=str(venv_root),
+                run_dir=_installer_dir(),
             ),
             pip_args=index_args,
             verbose=False,
@@ -500,6 +500,12 @@ def _log_failed_builds(
     elif last_collecting_dep is not None:
         print(file=sys.stderr)  # ruff:ignore[print]  # user-facing CLI output
         _LOGGER.error("pip failed while processing package:\n    %s", last_collecting_dep)
+
+
+def _installer_dir() -> str:
+    # pip reads a relative path, and a URL whose "//" collapses into one, against its working directory; installed
+    # wheels unpack data files into the venv root, so pip runs in the pipx home, outside every venv
+    return str(CTX.home)
 
 
 __all__ = [

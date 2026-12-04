@@ -9,12 +9,14 @@ from typing import TYPE_CHECKING, Final
 import pytest
 
 from harness import SKIP_IF_WINDOWS
-from pipx.backends.pip import subprocess_post_check_handle_pip_error
+from pipx.backends.pip import PipBackend, subprocess_post_check_handle_pip_error
 from pipx.fanout import fan_out
 from pipx.paths import CTX
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    from pytest_mock import MockerFixture, MockType
 
 
 def test_pip_error_logs_of_concurrent_failures_stay_whole(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -40,3 +42,21 @@ def test_pip_error_log_is_owner_only(tmp_path: Path, monkeypatch: pytest.MonkeyP
     subprocess_post_check_handle_pip_error(subprocess.CompletedProcess([], 1, "out", "err"), streamed=False)
 
     assert stat.S_IMODE((tmp_path / "cmd_pip_errors.log").stat().st_mode) == 0o600
+
+
+def test_pip_runs_in_the_pipx_home_not_the_venv_root(tmp_path: Path, mocker: MockerFixture) -> None:
+    run: Final[MockType] = mocker.patch(
+        "pipx.backends.pip.run_subprocess",
+        autospec=True,
+        return_value=subprocess.CompletedProcess(args=[], returncode=0, stdout="[]", stderr=""),
+    )
+    backend: Final[PipBackend] = PipBackend()
+    venv_root: Final[Path] = tmp_path / "app"
+    venv_python: Final[Path] = venv_root / "bin" / "python"
+
+    backend.install(venv_root=venv_root, venv_python=venv_python, requirements=["app"], pip_args=[], verbose=False)
+    backend.upgrade_packaging_libraries(venv_python, pip_args=[])
+    backend.list_outdated(venv_root=venv_root, venv_python=venv_python, index_args=[], exclude=[])
+
+    # installed wheels unpack data files into the venv root, where pip would read them as relative paths
+    assert [call.kwargs["run_dir"] for call in run.call_args_list] == [str(CTX.home)] * 3
